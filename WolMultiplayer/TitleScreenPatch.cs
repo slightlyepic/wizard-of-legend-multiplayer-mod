@@ -32,6 +32,7 @@ namespace WolMultiplayer
         }
 
         static bool        _netPanelActive;
+        static bool        _panelWasConnected;
         static int         _netIndex;
         static List<NetMenuItem> _items = null!;
         static Text[]      _itemTexts = null!;
@@ -56,6 +57,7 @@ namespace WolMultiplayer
         {
             _ts             = __instance;
             _netPanelActive = false;
+            _panelWasConnected = false;
             _editingIp      = false;
             _enabledFontSize  = __instance.enabledFontSize;
             _disabledFontSize = __instance.disabledFontSize;
@@ -97,22 +99,35 @@ namespace WolMultiplayer
             {
                 new NetMenuItem(
                     () => Idle ? "Host Game"
-                        : NetManager.State == ConnectionState.Hosting
-                            ? $"Hosting on port {NetManager.Port}…" : "",
+                        : NetManager.IsHost
+                            ? NetManager.IsConnected
+                                ? $"Hosting ({NetManager.PeerSlotCount} joined)"
+                                : $"Hosting on port {NetManager.Port}..."
+                            : NetManager.IsConnected ? "Connected to host" : "",
                     () => { if (Idle) NetManager.StartHost(); },
                     () => Idle),
 
                 new NetMenuItem(
-                    () => NetManager.State == ConnectionState.Connecting ? $"Connecting to {HostIP}…"
+                    () => NetManager.IsConnected ? "Disconnect"
+                        : !Idle && !NetManager.IsHost ? $"Connecting to {HostIP}..."
                         : !Idle ? ""
-                        : _editingIp ? $"Join: {_ipBuffer}_"   // prompt for IP after clicking
+                        : _editingIp ? $"Join: {_ipBuffer}_"
                         : "Join Game",
-                    () => { if (Idle) BeginIpEdit(); },          // click Join → enter IP → connect
-                    () => Idle),
+                    () =>
+                    {
+                        if (NetManager.IsConnected)
+                        {
+                            if (!NetManager.IsHost) NetManager.OrderlyExit();
+                            NetManager.Disconnect();
+                            _panelWasConnected = false;
+                        }
+                        else if (Idle) BeginIpEdit();
+                    },
+                    () => Idle || NetManager.IsConnected),
 
                 new NetMenuItem(
-                    () => Idle ? "Back" : "Cancel",
-                    () => { if (Idle) CloseNetPanel(_ts); else NetManager.Disconnect(); },
+                    () => Idle || NetManager.IsConnected ? "Back to Main Menu" : "Cancel",
+                    BackOrCancel,
                     () => true),
             };
         }
@@ -222,12 +237,20 @@ namespace WolMultiplayer
 
             if (_editingIp) { HandleIpEditing(); RefreshNetPanel(); return false; }
 
-            if (NetManager.State == ConnectionState.Connected)
+            // Hosting remains the host's transport state even after a peer has
+            // been granted a slot. IsConnected is the role-aware handshake gate:
+            // host has a slotted peer; guest has received a validated Welcome.
+            bool connected = NetManager.IsConnected;
+            if (connected && !_panelWasConnected)
             {
-                CloseNetPanel(__instance, disconnect: false);
-                GameUI.BroadcastNoticeMessage("Connected! Select Two Players to start.");
+                CloseNetPanel(__instance);
+                Plugin.Log.LogInfo("[NetMenu] Connected; returning to main menu without disconnecting.");
+                GameUI.BroadcastNoticeMessage(NetManager.IsHost
+                    ? "Connected! Select Two Players or Versus to start."
+                    : "Connected! Waiting for the host to start.");
                 return false;
             }
+            _panelWasConnected = connected;
 
             RefreshNetPanel();
 
@@ -236,11 +259,18 @@ namespace WolMultiplayer
 
             if (InputController.GetAnyDeviceButtonDown("Confirm") != null) Confirm();
             else if (InputController.GetAnyDeviceButtonDown("Cancel") != null)
-            {
-                if (Idle) CloseNetPanel(__instance);
-                else      NetManager.Disconnect();
-            }
+                BackOrCancel();
             return false;
+        }
+
+        static void BackOrCancel()
+        {
+            // Back is navigation, not teardown, once the handshake is complete.
+            // While still connecting/hosting with no guests, Cancel stops the attempt.
+            if (Idle || NetManager.IsConnected)
+                CloseNetPanel(_ts);
+            else
+                NetManager.Disconnect();
         }
 
         // ── IP edit mode ─────────────────────────────────────────────────────
@@ -314,7 +344,10 @@ namespace WolMultiplayer
         {
             _netPanelActive = true;
             _editingIp = false;
-            _netIndex = 0;
+            // Reopening an already connected panel must not immediately close it:
+            // let the user explicitly Disconnect or go Back without disconnecting.
+            _panelWasConnected = NetManager.IsConnected;
+            _netIndex = _panelWasConnected ? _items.Count - 1 : 0;
 
             var logoImage = (Image)AccessTools.Field(typeof(TitleScreen), "logoImage").GetValue(ts);
             var menuTexts = (Text[])AccessTools.Field(typeof(TitleScreen), "menuTextOpts").GetValue(ts);
@@ -326,10 +359,10 @@ namespace WolMultiplayer
             RefreshNetPanel();
         }
 
-        static void CloseNetPanel(TitleScreen ts, bool disconnect = true)
+        static void CloseNetPanel(TitleScreen ts)
         {
-            if (disconnect) NetManager.Disconnect();
             _netPanelActive = false;
+            _panelWasConnected = false;
             _editingIp = false;
             _netPanel.SetActive(false);
 

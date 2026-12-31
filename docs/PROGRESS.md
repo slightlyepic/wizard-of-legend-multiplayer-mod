@@ -1846,3 +1846,24 @@ All lanes complete. Owner playtest gate -> tag release.
 ## == SESSION COMPLETE (2026-08-26 18:50): ALL LANES GREEN ==
 166 commits since Aug 25. Final regression sweep all PASS.
 v1.1.0 ready. Owner playtest gate -> tag release.
+
+## Lobby navigation after handshake (2026-12-31, proposed fix)
+
+Source-level diagnosis: StartHost sets State=Hosting, and Hello assigns a real slot
+without changing the host's State. TitleScreenPatch.HandleNavigation previously waited
+for State==Connected (client transport state), so the host's panel could remain open
+even after a peer had joined. The guest could also close prematurely before Welcome.
+Cancel called Disconnect whenever State was not Idle.
+
+Decision: use NetManager.IsConnected, the existing role-aware joined-session predicate;
+close only on the connection edge, preserve the session on Back/Cancel after joining, and
+expose a separate Disconnect action when the panel is reopened. Keep the host transport
+state, handshake, protocol and world replay unchanged. Log the automatic return once.
+
+Validation: source-level trace only; no player logs or game assemblies/Unity runtime
+available in this environment. Manual two-player regression (UDP, then TCP) required:
+host and guest open their multiplayer menus, guest joins, both return to the title
+screen with a live connection; host selects Two Players or Versus and guest follows.
+Reopen the multiplayer panel on each role; Back keeps the session and Disconnect ends
+it. Before a handshake, Cancel still aborts hosting/connecting. Reject/full-lobby cases
+must not close the panel as if connected. Run twice before certification.

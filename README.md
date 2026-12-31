@@ -84,8 +84,10 @@ Download **BepInEx 5.4.x** (5.4.23 is tested) from the
 2. **The host** picks **Host Game**. The screen shows "Hosting on port 7890...".
 3. **Everyone else** picks **Join Game**, types the host's IP address and presses Enter.
    The IP is remembered for next time.
-4. Once connected you'll see "Connected!". Leave the menu - **only the host chooses what to
-   play**. Everyone else waits on the title screen and is brought along automatically.
+4. Once a guest has joined successfully, the multiplayer menu returns to the title screen
+   without disconnecting. **Only the host chooses what to play**. Guests wait on the title
+   screen and are brought along automatically. Reopen **Online Multiplayer** to disconnect
+   explicitly or select **Back to Main Menu** to keep the session open.
 
 ### Co-op
 
